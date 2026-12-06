@@ -1,8 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { checkSupabaseConnection, supabase } from "../lib/superbase";
+import {
+  getCurrentSupabaseProfile,
+  signInWithSupabase,
+  signOutFromSupabase,
+  type SupabaseProfile,
+} from "../lib/supabase-auth";
 
-type Role = "patient" | "doctor" | "admin";
+type Role = SupabaseProfile["role"];
 type View = "overview" | "appointments" | "records" | "messages" | "people";
 
 const doctors = [
@@ -21,18 +28,53 @@ const navItems: { id: View; label: string; icon: string }[] = [
 
 export default function Home() {
   const [authenticated, setAuthenticated] = useState(false);
+  const [authLoading, setAuthLoading] = useState(true);
   const [role, setRole] = useState<Role>("patient");
+  const [profileName, setProfileName] = useState("");
   const [view, setView] = useState<View>("overview");
   const [bookingOpen, setBookingOpen] = useState(false);
   const [booked, setBooked] = useState(false);
   const [toast, setToast] = useState("");
   const [logoUrl, setLogoUrl] = useState("");
 
-  const person = role === "patient" ? "Ananya" : role === "doctor" ? "Dr. Nisha" : "Ritika";
+  useEffect(() => {
+    let active = true;
+
+    getCurrentSupabaseProfile()
+      .then((profile) => {
+        if (!active || !profile) return;
+        setRole(profile.role);
+        setProfileName(profile.full_name || profile.email);
+        setAuthenticated(true);
+      })
+      .catch(() => signOutFromSupabase())
+      .finally(() => {
+        if (active) setAuthLoading(false);
+      });
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
+      if (event === "SIGNED_OUT" && active) {
+        setAuthenticated(false);
+        setProfileName("");
+      }
+    });
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, []);
+
+  const person = profileName || (role === "patient" ? "Patient" : role === "doctor" ? "Clinician" : "Administrator");
   const visibleNav = role === "admin" ? navItems.filter(item => item.id !== "records") : navItems;
   const flash = (message: string) => { setToast(message); window.setTimeout(() => setToast(""), 2600); };
 
-  if (!authenticated) return <LoginScreen onLogin={(selectedRole) => { setRole(selectedRole); setView("overview"); setAuthenticated(true); }} />;
+  if (authLoading) return <main className="login-page">Restoring your secure session…</main>;
+
+  if (!authenticated) return <>
+    <LoginScreen onLogin={(profile) => { setRole(profile.role); setProfileName(profile.full_name || profile.email); setView("overview"); setAuthenticated(true); }} />
+    <SupabaseConnectionStatus />
+  </>;
 
   return (
     <main className="app-shell">
@@ -62,7 +104,7 @@ export default function Home() {
         <header className="topbar">
           <Brand logoUrl={logoUrl} mobile />
           <div className={`session-role ${role}`}><span>{role === "patient" ? "Patient portal" : role === "doctor" ? "Clinical portal" : "Admin portal"}</span></div>
-          <div className="top-actions"><button className="icon-button" aria-label="Notifications">♢<span className="notification-dot" /></button><div className="avatar small">{person.split(" ").map(x => x[0]).join("").slice(0,2)}</div><div className="account"><strong>{person} {role === "patient" ? "Iyer" : ""}</strong><span>{role === "doctor" ? "Internal Medicine" : role === "admin" ? "Operations Admin" : "Patient ID · AH-20481"}</span></div><button className="logout-button" onClick={() => setAuthenticated(false)}>Sign out</button></div>
+          <div className="top-actions"><button className="icon-button" aria-label="Notifications">♢<span className="notification-dot" /></button><div className="avatar small">{person.split(" ").map(x => x[0]).join("").slice(0,2)}</div><div className="account"><strong>{person}</strong><span>{role === "doctor" ? "Clinical portal" : role === "admin" ? "Operations Admin" : "Patient portal"}</span></div><button className="logout-button" onClick={() => { void signOutFromSupabase(); setAuthenticated(false); }}>Sign out</button></div>
         </header>
 
         <div className="content">
@@ -86,18 +128,51 @@ export default function Home() {
   );
 }
 
-function LoginScreen({onLogin}:{onLogin:(role:Role)=>void}){
+function SupabaseConnectionStatus() {
+  const [status, setStatus] = useState<"checking" | "connected" | "unavailable">("checking");
+
+  useEffect(() => {
+    let active = true;
+
+    void (async () => {
+      try {
+        const connected = await checkSupabaseConnection();
+        if (active) setStatus(connected ? "connected" : "unavailable");
+      } catch {
+        if (active) setStatus("unavailable");
+      }
+    })();
+
+    return () => { active = false; };
+  }, []);
+
+  const label = status === "connected"
+    ? "Supabase database connected"
+    : status === "checking"
+      ? "Checking Supabase database..."
+      : "Supabase database unavailable; check setup";
+
+  return <div
+    role="status"
+    aria-live="polite"
+    style={{ position: "fixed", right: 16, bottom: 16, zIndex: 20, padding: "8px 12px", background: "#fff", border: "1px solid #d5dfdc", borderRadius: 6, color: "#253b37", fontSize: 12 }}
+  >
+    {label}
+  </div>;
+}
+
+function LoginScreen({onLogin}:{onLogin:(profile:SupabaseProfile)=>void}){
   const [selectedRole,setSelectedRole]=useState<Role>("patient");
   const [identifier,setIdentifier]=useState("");
   const [password,setPassword]=useState("");
   const [showPassword,setShowPassword]=useState(false);
   const [error,setError]=useState("");
   const [loading,setLoading]=useState(false);
-  const accounts={patient:{title:"Patient portal",copy:"Use your personal email or registered mobile number.",email:"ananya.iyer@gmail.com",mobile:"9876543210",password:"Patient@123",icon:"P"},doctor:{title:"Doctor portal",copy:"Use your Lotus Hospital work email or registered mobile number.",email:"nisha.rao@lotushospital.in",mobile:"9876501042",password:"Doctor@123",icon:"D"},admin:{title:"Admin portal",copy:"Use your Lotus Hospital work email or registered mobile number.",email:"ritika@lotushospital.in",mobile:"9876500208",password:"Admin@123",icon:"A"}};
+  const accounts={patient:{title:"Patient portal",copy:"Sign in with the email registered to your patient account.",email:"",mobile:"",password:"",icon:"P"},doctor:{title:"Doctor portal",copy:"Sign in with your hospital email.",email:"",mobile:"",password:"",icon:"D"},admin:{title:"Admin portal",copy:"Sign in with your hospital email.",email:"",mobile:"",password:"",icon:"A"}};
   const account=accounts[selectedRole];
   const changeRole=(role:Role)=>{setSelectedRole(role);setIdentifier("");setPassword("");setError("");};
-  const submit=(e:React.FormEvent)=>{e.preventDefault();setError("");const clean=identifier.trim().toLowerCase();const validFormat=/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)||/^\d{10}$/.test(clean);if(!validFormat){setError("Enter a valid email or 10-digit mobile number without a country code.");return}if(!([account.email,account.mobile].includes(clean)&&password===account.password)){setError(`These details do not match a ${selectedRole} account. Check the sample credentials below.`);return}setLoading(true);window.setTimeout(()=>onLogin(selectedRole),650)};
-  const fillSample=()=>{setIdentifier(account.email);setPassword(account.password);setError("");};
+  const submit=async(e:React.FormEvent)=>{e.preventDefault();setError("");const clean=identifier.trim().toLowerCase();if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)){setError("Enter the email address registered to your account.");return}setLoading(true);try{const profile=await signInWithSupabase(clean,password);if(profile.role!==selectedRole){await signOutFromSupabase();setError(`This account belongs to the ${profile.role} portal. Select that portal and try again.`);return}onLogin(profile)}catch(loginError){setError(loginError instanceof Error?loginError.message:"Sign-in failed. Please try again.")}finally{setLoading(false)}};
+  const fillSample=()=>{setIdentifier("");setPassword("");setError("");};
   return <main className="login-page"><section className="login-story"><div className="login-brand"><span className="brand-mark">✿</span><span className="brand-name">Lotus <b>Hospital</b></span></div><div className="story-copy"><p className="eyebrow">CONNECTED CARE PLATFORM</p><h1>One hospital.<br/>Every care journey.</h1><p>Secure access designed around the way patients, clinicians, and hospital teams work.</p></div><div className="trust-row"><div><b>24/7</b><span>Care access</span></div><div><b>256-bit</b><span>Encryption</span></div><div><b>Audited</b><span>Role access</span></div></div><div className="privacy-caption">⌾ Protected health information · Access is monitored and logged</div></section><section className="login-panel"><div className="login-box"><div className="login-heading"><span>WELCOME TO LOTUS HOSPITAL</span><h2>Sign in to your portal</h2><p>Use your email or 10-digit mobile number. Do not include a country code.</p></div><div className="login-roles" role="tablist" aria-label="Select your portal">{(["patient","doctor","admin"] as Role[]).map(r=><button type="button" role="tab" aria-selected={selectedRole===r} key={r} onClick={()=>changeRole(r)} className={selectedRole===r?"selected":""}><span>{r[0].toUpperCase()}</span><b>{r[0].toUpperCase()+r.slice(1)}</b></button>)}</div><div className="selected-role-intro"><span className={`role-seal ${selectedRole}`}>{account.icon}</span><div><b>{account.title}</b><p>{account.copy}</p></div></div><form className="login-form" onSubmit={submit}><label>Email or mobile number<input required inputMode="email" autoComplete="username" value={identifier} onChange={e=>{setIdentifier(e.target.value);setError("");}} placeholder="Email or 10-digit mobile number"/></label><span className="country-hint">For mobile login, enter 10 digits only — example: 9876543210</span><label>Password<div className="password-field"><input required autoComplete="current-password" type={showPassword?"text":"password"} value={password} onChange={e=>{setPassword(e.target.value);setError("");}} placeholder="Enter your password"/><button type="button" onClick={()=>setShowPassword(!showPassword)}>{showPassword?"Hide":"Show"}</button></div></label>{error&&<div className="login-error" role="alert"><span>!</span>{error}</div>}<div className="login-options"><label><input type="checkbox"/> Remember this device</label><button type="button">Forgot password?</button></div><button className="primary login-submit" disabled={loading} type="submit">{loading?"Verifying account…":`Sign in to ${account.title}`} <span>{loading?"":"→"}</span></button></form>{selectedRole==="patient"&&<button className="otp-button" onClick={()=>{setIdentifier(account.mobile);setPassword(account.password);setError("");}}>Use mobile number</button>}<p className="login-help">Need help signing in? <button>Contact support</button></p><div className="demo-note sample-account"><div><b>Sample {selectedRole} account</b><span>Email: {account.email}</span><span>Mobile: {account.mobile}</span><span>Password: {account.password}</span></div><button onClick={fillSample}>Use sample account</button></div></div></section></main>
 }
 

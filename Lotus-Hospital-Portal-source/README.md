@@ -28,20 +28,15 @@ A responsive healthcare portal MVP for patients, doctors, and hospital administr
 - Monitor hospital operations and customize the hospital logo
 - No access to patient medical records
 
-## Sample accounts
+## Supabase test accounts
 
-| Role | Email | Mobile | Password |
-| --- | --- | --- | --- |
-| Patient | `ananya.iyer@gmail.com` | `9876543210` | `Patient@123` |
-| Doctor | `nisha.rao@lotushospital.in` | `9876501042` | `Doctor@123` |
-| Admin | `ritika@lotushospital.in` | `9876500208` | `Admin@123` |
-
-Enter mobile numbers as 10 digits without a country code.
+Authentication is handled by Supabase. Create patient, doctor, and admin test users in the Supabase Auth dashboard, then follow [`supabase/README.md`](supabase/README.md) to create the profiles, roles, schema, RLS policies, and synthetic seed data. Test passwords are set in Supabase Auth and must not be stored in this repository.
 
 ## Technology
 
 - React 19 and TypeScript
 - Vinext, Vite, and Tailwind CSS
+- Supabase Auth and Postgres with Row Level Security
 - Cloudflare Workers-compatible output
 - Optional Cloudflare D1 and R2 support for production persistence
 
@@ -55,6 +50,7 @@ npm run dev
 ```
 
 Open `http://localhost:3000`. Create a production build with `npm run build`.
+Configure the Supabase URL and publishable key in the ignored `.env.local` file before using Supabase features. See [`supabase/README.md`](supabase/README.md) for dashboard setup and SQL execution steps.
 
 ## Push to GitHub
 
