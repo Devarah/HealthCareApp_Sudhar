@@ -32,7 +32,7 @@ A responsive healthcare portal MVP for patients, doctors, and hospital administr
 
 Authentication is handled by Supabase. Create patient, doctor, and admin test users in the Supabase Auth dashboard, then follow [`supabase/README.md`](supabase/README.md) to create the profiles, roles, schema, RLS policies, and synthetic seed data. Test passwords are set in Supabase Auth and must not be stored in this repository.
 
-## --> Adminapp@26 , Doctorapp@26, Patientapp@26
+## --> admin@example.com / Adminapp@26 , doctor@example.com / Doctorapp@26, patient@example.com / Patientapp@26
 ## Technology
 
 - React 19 and TypeScript
