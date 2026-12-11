@@ -1,45 +1,46 @@
 # Supabase setup for Lotus Hospital Portal
 
-This setup targets the current Vinext/React portal and its three roles: patient, doctor, and admin. It creates a PostgreSQL schema, role-based Row Level Security (RLS), database functions for guarded operations, and synthetic demo records.
+This setup targets the Vinext/React portal and its patient, doctor, and admin roles. Supabase Auth owns credentials; `profiles` stores app identity and role. Never place passwords, service-role keys, or patient secrets in SQL files or source control.
 
-The portal currently uses Supabase for the connection check and email/password authentication/profile lookup. The dashboard appointments, records, messages, vitals, billing, and admin figures are still hard-coded UI examples; the schema below prepares those features but they must be connected to queries/RPCs before the dashboard data becomes persistent.
+## Setup order
 
-## Files and run order
+1. Apply `migrations/202612050001_connection_check.sql` once if the app does not show **Supabase database connected**.
+2. In **Supabase Dashboard → SQL Editor**, run `migrations/202612050002_healthcare_portal.sql` once. It creates the healthcare tables, indexes, RLS policies, triggers, private document bucket, and guarded RPCs. Do not rerun this one-time migration after success.
+3. Run `migrations/202612060001_clinician_directory.sql` once. It exposes active clinician names and specialties to authenticated booking forms.
+4. Create test accounts under **Authentication → Users**. Set passwords there, not in this repo. New accounts default to the patient role.
+5. Update the three email placeholders in `seed.sql` to match those Auth users, then run `seed.sql` in SQL Editor. It assigns sample roles and inserts synthetic demo data.
+6. Sign in at `http://localhost:3000/` using the role assigned in `profiles`.
 
-1. `migrations/202612050001_connection_check.sql` creates the small RPC used by the app's connection indicator. It has already been applied if the page shows **Supabase database connected**.
-2. In Supabase Dashboard, open **SQL Editor → New query**, paste `migrations/202612050002_healthcare_portal.sql`, and run it once. It adds the tables, indexes, policies, triggers, private Storage bucket, and RPCs. Do not rerun this migration after success; it creates policies and triggers.
-3. In **Authentication → Users**, create three test users with email addresses you can access: one patient, one doctor, and one admin. Set temporary development passwords in the dashboard. Never add passwords to SQL or source control. The Auth trigger creates profiles; the patient role is the safe default.
-4. Open `seed.sql` and replace the three `example.com` addresses with the exact Auth user emails you created. Run that file once from **SQL Editor**. It sets the three profile roles and adds synthetic sample records. Re-running it updates or reuses its fixed demo IDs; avoid changing those IDs after it has run.
-5. Sign in at `http://localhost:3000/`, selecting the role that matches the `profiles.role` assigned by the seed. The test login reads that role and name from `profiles`.
+The seed script expects all three Auth accounts to exist first. If a user already exists, reset its password in Supabase Auth rather than creating a duplicate account.
 
-If users already existed before the migration, it backfills their missing profiles and patient rows. If the seed reports a missing Auth user, create that user first or correct the email in the seed file. If it reports an appointment overlap, select another future Monday time in both the sample availability and appointment inserts.
+## Reset synthetic demo users
 
-## Portal-to-table map
+Only use `reset_demo_app_data.sql` in a development project after confirming every linked row is disposable synthetic data. Replace its email placeholders with the exact demo Auth emails and run it once in SQL Editor. It deletes linked application rows in foreign-key order, stops if document metadata exists, and intentionally does not delete from `auth.users`. Then delete the Auth users in **Authentication → Users**, recreate them with new passwords, update the seed email placeholders, and run the seed again. Never remove foreign-key constraints to force a delete.
 
-| Portal / feature | Tables and operations |
+## Portal data map
+
+| Portal | Main tables |
 | --- | --- |
-| Shared identity | Supabase Auth `auth.users`; app profile, role, activation state: `profiles` |
+| Shared identity | Supabase Auth `auth.users`; app identity and role in `profiles` |
 | Patient | `patients`, `appointments`, `appointment_details`, `care_tasks`, `earlier_slot_requests`, `clinical_records`, `prescriptions`, `prescription_items`, `vitals`, `documents`, `conversations`, `messages`, `invoices`, `payment_transactions`, `notifications` |
 | Doctor | `clinicians`, `clinician_availability`, `patient_care_team`, `appointments`, `appointment_details`, `clinical_inbox_items`, `clinical_records`, `prescriptions`, `prescription_items`, `vitals`, `documents`, `conversations`, `messages` |
-| Admin | `profiles`, `access_requests`, `clinicians`, `clinician_availability`, `patient_care_team`, operational `appointments`, `invoices`, `payment_transactions`, `hospital_settings`, metadata-only `audit_events` |
-| Files | Private Supabase Storage bucket `clinical-documents`; `documents` stores metadata and the object path, not file contents |
+| Admin | `profiles`, `access_requests`, `clinicians`, `clinician_availability`, `patient_care_team`, operational appointment and billing tables, `hospital_settings`, metadata-only `audit_events` |
+| Files | Private Storage bucket `clinical-documents`; `documents` stores metadata and object paths |
 
-A patient's and clinician's table ID is their `profiles.id`, which is the same UUID as `auth.users.id`. Appointment booking uses `book_appointment`; cancellation, rescheduling, check-in, prescription issuance, messaging setup, and access approval use the corresponding SQL RPCs. Prescription headers and all medication items are written atomically by `issue_prescription`. The exclusion constraint prevents overlapping requested/confirmed appointments for one clinician. Availability is stored in the clinician's time zone. Admins can view operational appointment times, but visit reasons are stored separately in `appointment_details` and are visible only to the patient and assigned care team.
+Patient and clinician IDs reuse `profiles.id` / `auth.users.id`. Appointment requests call `book_appointment`, which verifies patient role, clinician status, availability, and conflicts. The seeded clinician is available Monday 09:00–17:00 UTC. Appointment reasons are stored separately so admins can manage scheduling without reading clinical details. `issue_prescription` writes the prescription and its items atomically.
 
-## RLS rules
+## Access controls
 
-RLS is enabled on all portal tables. Patients can read their own clinical data. Clinicians can read clinical data only for patients assigned through `patient_care_team`. Admins can manage operational profiles, access requests, appointments, billing, and settings, but **cannot read patient demographics, records, prescriptions, vitals, documents, or messages**. Conversation access is limited to its patient and assigned clinician. Storage objects are private and must use `<patient-uuid>/<filename>` paths.
+RLS is enabled on portal tables. Patients can access their own clinical rows; clinicians can access only patients assigned through `patient_care_team`. Admins manage operational data but are denied clinical records, prescriptions, vitals, documents, and conversations. Storage objects are private and use `<patient-uuid>/<filename>` paths.
 
-The `profiles.role` column is not client-writable. The sample seed sets demo roles from SQL Editor. In the app, an admin can approve a patient/doctor access request with `approve_access_request`; only an existing admin can grant roles through `admin_set_profile_role`. Do not allow signup metadata or a browser form to choose `admin`.
-
-Keep the `private` schema out of Supabase's exposed API schemas. The app uses the publishable key; never put a `service_role` or secret key in browser code. SQL Editor runs with elevated permissions, so a successful SQL query there does **not** prove RLS works. Test RLS by signing in as each sample account and attempting both allowed and denied reads through the app/client.
+Keep the `private` schema out of Supabase's exposed API schemas. The app uses the publishable key with user sessions; never expose a secret/service-role key in client code. SQL Editor runs with elevated privileges, so verify RLS using signed-in patient, doctor, and admin accounts through the app/client. Ordinary row triggers log data changes, not reads.
 
 ## Example client operations
 
-The existing client is `lib/superbase.ts`. Use user-authenticated Supabase requests so RLS applies:
+Use authenticated Supabase requests so RLS applies:
 
 ```ts
-const { data: appointments, error } = await supabase
+const { data, error } = await supabase
   .from("appointments")
   .select("id, start_at, end_at, visit_mode, status")
   .order("start_at");
@@ -54,20 +55,6 @@ const { data: appointmentId, error: bookingError } = await supabase.rpc(
     p_reason: "Routine visit",
   },
 );
-
-const { data: prescriptionId, error: prescriptionError } = await supabase.rpc(
-  "issue_prescription",
-  {
-    p_patient_id: patientId,
-    p_items: [
-      { medication_name: "Demo medication", frequency: "Once daily", duration_days: 7 },
-    ],
-  },
-);
 ```
 
-A patient query is restricted to that patient's own rows by RLS. A doctor sees only assigned patients. An admin query against a clinical table returns no rows / is denied, by design. Payment processing is only represented by invoice/transaction metadata; integrate a payment provider server-side and never store card, UPI PIN, or provider secrets in these tables.
-
-## Scope and production note
-
-The seed rows are fictional test content, not clinical advice. This schema is an MVP foundation, not a certified medical-record system. Before real patient data, review healthcare privacy obligations, provider contracts, data residency/retention, backups, audit/monitoring, encryption, consent, identity proofing, MFA, and clinical access workflows. Read auditing is not provided by ordinary row triggers; `audit_events` records data changes only.
+This schema and seed are for synthetic development only, not a production-certified medical-record system. Review applicable privacy requirements, contracts, retention, backups, audit/monitoring, MFA, and clinical access workflows before using real patient data.

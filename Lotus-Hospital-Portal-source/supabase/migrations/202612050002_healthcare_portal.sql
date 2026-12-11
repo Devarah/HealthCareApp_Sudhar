@@ -867,7 +867,7 @@ grant execute on function private.can_access_storage_patient(text) to authentica
 grant execute on function private.slot_is_available(uuid, timestamptz, timestamptz) to authenticated;
 
 do $$ declare t text; begin
-  foreach t in array array['profiles','appointments','appointment_details','clinical_records','prescriptions','vitals','access_requests'] loop
+  foreach t in array array['profiles','appointments','clinical_records','prescriptions','vitals','access_requests'] loop
     execute format('drop trigger if exists audit_row_change on public.%I', t);
     execute format('create trigger audit_row_change after insert or update or delete on public.%I for each row execute function private.audit_row_change()', t);
   end loop;

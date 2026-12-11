@@ -25,7 +25,6 @@ begin
   update public.profiles set full_name = 'Ananya Iyer', role = 'patient', is_active = true where id = v_patient;
   update public.profiles set full_name = 'Dr. Nisha Rao', role = 'doctor', is_active = true where id = v_doctor;
   update public.profiles set full_name = 'Ritika Shah', role = 'admin', is_active = true where id = v_admin;
-  delete from public.patients where id in (v_doctor, v_admin);
 
   insert into public.patients (id, date_of_birth, blood_type)
   values (v_patient, date '1992-04-15', 'O+')
