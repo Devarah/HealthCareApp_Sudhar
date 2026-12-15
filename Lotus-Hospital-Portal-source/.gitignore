@@ -38,3 +38,9 @@ yarn-error.log*
 /.wrangler/
 /outputs/
 /work/
+
+# Android local SDK configuration and generated Gradle output
+/android/local.properties
+/android/.gradle/
+/android/build/
+/android/app/build/

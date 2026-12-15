@@ -52,6 +52,28 @@ npm run dev
 Open `http://localhost:3000`. Create a production build with `npm run build`.
 Configure the Supabase URL and publishable key in the ignored `.env.local` file before using Supabase features. See [`supabase/README.md`](supabase/README.md) for dashboard setup and SQL execution steps.
 
+## Android APK
+
+The Android app is a Capacitor WebView shell around the deployed portal. It keeps the existing web UI, Cloudflare app runtime, Supabase Auth, and database flow; it does not duplicate the backend or bundle a second frontend. The phone needs an internet connection and a publicly reachable HTTPS deployment URL. The current localhost URL and protected preview URLs cannot be used by a phone.
+
+1. Install Android Studio with its Android SDK and install a supported JDK (JDK 21 for Capacitor 9). Configure `ANDROID_HOME` and accept the Android SDK licenses.
+2. Install project dependencies, then generate the Android project once:
+
+	```bash
+	npm install
+	npx cap add android
+	```
+
+3. Build a debug APK using your deployed HTTPS app URL:
+
+	```bash
+	CAPACITOR_SERVER_URL=https://your-deployed-portal.example.com npm run android:build
+	```
+
+4. Install `android/app/build/outputs/apk/debug/app-debug.apk` on a connected Android phone with Android Studio or `adb install`.
+
+The APK wrapper is configured in `capacitor.config.ts`. Do not put Supabase secret/service-role keys in the APK; only the existing publishable key belongs in the web client. Do not distribute a debug APK as a production release.
+
 ## Push to GitHub
 
 Create an empty GitHub repository, then run these commands from this project directory:

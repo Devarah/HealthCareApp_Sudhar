@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Lotus Hospital</string>
+    <string name="title_activity_main">Lotus Hospital</string>
+    <string name="package_name">com.lotushospital.portal</string>
+    <string name="custom_url_scheme">com.lotushospital.portal</string>
+</resources>
